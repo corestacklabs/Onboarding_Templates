@@ -1,0 +1,5 @@
+resourcemanager.folders.get
+resourcemanager.folders.list
+resourcemanager.organizations.get
+resourcemanager.projects.get
+resourcemanager.projects.list

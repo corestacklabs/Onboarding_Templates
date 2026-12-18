@@ -1,0 +1,5 @@
+corestack-daily-query|every 24 hours
+corestack-monthly-query|1,2,3,5 of month 00:00
+corestack-on-demand-1|none
+corestack-on-demand-2|none
+corestack-on-demand-3|none

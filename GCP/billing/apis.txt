@@ -1,0 +1,5 @@
+bigquery.googleapis.com
+bigquerydatatransfer.googleapis.com
+billingbudgets.googleapis.com
+cloudbilling.googleapis.com
+storage.googleapis.com

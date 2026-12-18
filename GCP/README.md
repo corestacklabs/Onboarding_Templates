@@ -1,0 +1,65 @@
+# CoreStack GCP onboarding
+
+One script, `onboard.sh`, onboards a Google Cloud account to CoreStack. It asks a few questions, enables the APIs CoreStack needs, creates a custom role holding only the permissions CoreStack uses, creates one service account with a JSON key, and binds the role.
+
+The older Terraform templates are in `../GCP_Legacy`, unchanged.
+
+## Run it
+
+Run it in Cloud Shell or any shell with `gcloud` (and `bq` and `python3` for billing accounts):
+
+```bash
+./onboard.sh
+```
+
+The person running the script needs permission to enable APIs, create custom roles, create service accounts and keys, and edit IAM on the target. For billing accounts the same person also needs BigQuery admin and write access to the export bucket, because the scheduled queries run as them (see below).
+
+Prompts, with defaults:
+
+| Prompt | Choices | Default |
+|---|---|---|
+| Account type | Billing Project, Individual Project, Organization, Folder, Parent Billing Project | Billing Project |
+| Assessment type | Read, Read + Write | Read |
+| Module | Finops, Cloudops, All | Finops (Billing and Parent Billing accept only Finops or All) |
+| Existing custom role | optional | none |
+
+Follow-up prompts: Billing and Parent Billing ask for the billing account id, the project for the BigQuery transfer, an optional bucket (left empty, a bucket named `corestack-billing-bucket` is created) and the billing export table id (`project.dataset.table`). Individual asks for the project id, Organization for the org id, Folder for the folder id. Organization and Folder also ask for a home project id.
+
+Every prompt has a flag (`./onboard.sh --help`). `--dry-run` prints every change without making any.
+
+## What it does
+
+- **One service account, one key.** `corestack-auth` is created in a home project (the project itself for Individual, the billing project for Billing, the project you name for Organization and Folder). The key is written to `corestack-<home-project>-key.json` with mode 600 and is never overwritten. Treat it as a secret and hand it to CoreStack over a secure channel.
+- **Per project:** enable the module's APIs, create or update the role `corestack<Read|Write><Finops|Cloudops|All>`, check the role holds every listed permission, bind it to the service account.
+- **Custom role given:** role creation is skipped. The role is still bound, APIs are still enabled, and a warning lists any CoreStack permission the role lacks.
+- **Organization / Folder:** the service account gets a discovery role at the org (a custom role) or folder (the predefined `roles/resourcemanager.folderViewer`, because Google does not allow custom roles at folder level). All projects below it, including nested folders, are onboarded. An error in one project does not stop the others; a table of errors is printed at the end and the exit code is 1.
+- **Billing and Parent Billing:** the project steps above, then the bucket is checked (given) or created (blank), the three bucket permissions are granted **on that bucket only**, `billing.budgets.get/list` are granted on the billing account, and the five billing-export queries are created. Output: billing account id, project id, bucket name.
+
+## Layout
+
+```
+Read-Permissions/{finops,cloudops,all}/    permissions.txt, apis.txt   read only
+Write-Permissions/{finops,cloudops,all}/   permissions.txt, apis.txt   read + write
+billing/        bucket-role.txt, budgets-role.txt, apis.txt, queries/
+org-folder/     read.txt
+lib/            script helpers
+```
+
+Permissions are listed by full name in plain text files, one per line; there are no wildcards. The lists are edited by hand, and every permission in them must be used by the product code. The Read directory contains no write permission. Write-Finops is identical to Read-Finops because no Finops feature needs a write permission. Write-Cloudops adds the activity-log and alert resources CoreStack creates.
+
+## Deliberately not included
+
+- **BigQuery for the service account.** No `bigquery.jobs.*` and no `bigquery.tables.getData`. The cost-anomaly policy that would use them is excluded for now, and the BigQuery utilization sync (`process_big_query_data`) therefore does not work for customers onboarded with this script. The billing export queries run as the person running the script, so they stop if that person loses access.
+- `storage.objects.create`, all Deployment Manager permissions, retired Cloud IoT, every `*.setLabels`, every `*.delete` other than `monitoring.alertPolicies.delete`, `compute.instances.start/stop`, budget create/update/delete.
+- Workload Identity Federation. The role for that path will be added later.
+- Deletion of topics, sinks, subscriptions and notification channels: no product code deletes them, so the customer removes them by hand.
+
+## Open points for review
+
+- **Budgets role.** Custom roles can be bound on a billing account only if they are defined at the organization. The script therefore binds a predefined role (`roles/billing.viewer` by default, override with `BUDGETS_ROLE`). That is broader than the two permissions CoreStack uses. Google's documentation is inconsistent on whether Billing Account Viewer is enough for budget reads, so test it.
+- **Folder role.** `roles/resourcemanager.folderViewer` is predefined and may grant more than the four needed permissions (override with `FOLDER_DISCOVERY_ROLE`).
+- **Inferred names.** These names (the recommender permissions, the nine GKE object lists, `orgpolicy.policy.get`, `pubsub.topics.attachSubscription` and a few more) were derived from the REST methods and have not been confirmed. Confirm each with `gcloud iam list-testable-permissions //cloudresourcemanager.googleapis.com/projects/<project>`. A permission Google rejects makes role creation fail.
+- **Two recommenders** have no confirmed permission name and are not listed: the billing spend-based commitment recommender and the App Engine cost recommender.
+- **Scheduled queries.** `--no_auto_scheduling` is used for the three on-demand queries. This has not been run against a real project.
+- **Sensitive permissions**, for peer review: `resourcemanager.projects.getIamPolicy`, `cloudkms.cryptoKeys.getIamPolicy`, `iam.serviceAccountKeys.list`, `storage.hmacKeys.list`, `container.*.list` (workload names and images), `monitoring.timeSeries.list` (billed per series returned), `pubsub.topics.setIamPolicy`, and the creation of notification channels, log sinks and push subscriptions (can send data to an external endpoint).
+- If the customer's organization blocks service account key creation (`iam.disableServiceAccountKeyCreation`), the script stops with that error.
