@@ -84,7 +84,7 @@ create_scheduled_queries() {
   else
     existing="[]"
   fi
-  while IFS='|' read -r name schedule; do
+  while IFS='|' read -r -u 3 name schedule; do
     [ -z "$name" ] && continue
     index=$((index + 1))
     display="$name-$project"
@@ -109,7 +109,7 @@ create_scheduled_queries() {
         || { sleep 1; record_error "$project" "scheduled-query" "$display: $(clean_bq_error "$bq_err")"; rm -f "$bq_err"; return 1; }
     fi
     : > "$bq_err"
-  done < "$SCRIPT_DIR/billing/queries/schedules.txt"
+  done 3< "$SCRIPT_DIR/billing/queries/schedules.txt"
   rm -f "$bq_err"
 }
 
