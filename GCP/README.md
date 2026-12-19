@@ -21,9 +21,10 @@ Prompts, with defaults:
 | Account type | Billing Project, Individual Project, Organization, Folder, Parent Billing Project | Billing Project |
 | Assessment type | Read, Read + Write | Read |
 | Module | Finops, Cloudops, All | Finops (Billing and Parent Billing accept only Finops or All) |
-| Existing custom role | optional | none |
 
 Follow-up prompts: Billing and Parent Billing ask for the billing account id, the project for the BigQuery transfer, an optional bucket (left empty, a bucket named `corestack-billing-bucket` is created) and the billing export table id (`project.dataset.table`). Individual asks for the project id, Organization for the org id, Folder for the folder id. Organization and Folder also ask for a home project id.
+
+Two optional prompts at the end: **service account name** (default `corestack-auth`) and **custom role name** (default `corestack<Read|Write><Module>`, for example `corestackReadFinops`). Use different names when the same home project is onboarded more than once, for example a billing project and an individual project that are the same project, so each run gets its own service account and role instead of sharing one. A non-default service account name is added to the default key file name.
 
 Every prompt has a flag (`./onboard.sh --help`). `--dry-run` prints every change without making any.
 
@@ -31,7 +32,7 @@ Every prompt has a flag (`./onboard.sh --help`). `--dry-run` prints every change
 
 - **One service account, one key.** `corestack-auth` is created in a home project (the project itself for Individual, the billing project for Billing, the project you name for Organization and Folder). The key is written to `corestack-<home-project>-key.json` with mode 600 and is never overwritten. Treat it as a secret and hand it to CoreStack over a secure channel.
 - **Per project:** enable the module's APIs, create or update the role `corestack<Read|Write><Finops|Cloudops|All>`, check the role holds every listed permission, bind it to the service account.
-- **Custom role given:** role creation is skipped. The role is still bound, APIs are still enabled, and a warning lists any CoreStack permission the role lacks.
+- **Role:** the script always creates its own custom role in each project (`corestackRead<Module>` or `corestackWrite<Module>`) and never asks for an existing one. If the role already exists from an earlier run, it is updated to the current permission list instead of failing.
 - **Organization / Folder:** the service account gets a discovery role at the org (a custom role) or folder (the predefined `roles/resourcemanager.folderViewer`, because Google does not allow custom roles at folder level). All projects below it, including nested folders, are onboarded. An error in one project does not stop the others; a table of errors is printed at the end and the exit code is 1.
 - **Billing and Parent Billing:** the project steps above, then the bucket is checked (given) or created (blank), the three bucket permissions are granted **on that bucket only**, `billing.budgets.get/list` are granted on the billing account, and the five billing-export queries are created. Output: billing account id, project id, bucket name.
 

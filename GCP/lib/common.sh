@@ -28,18 +28,36 @@ record_error() {
   ERR_MESSAGES+=("${message:0:300}")
 }
 
+RETRY_ATTEMPTS="${RETRY_ATTEMPTS:-8}"
+RETRY_SLEEP="${RETRY_SLEEP:-10}"
+
+is_propagation_error() {
+  case "$1" in
+    *"does not exist in the resource's hierarchy"*|*"role"*"does not exist"*|*"Role"*"does not exist"*) return 0 ;;
+  esac
+  return 1
+}
+
 run_gcloud() {
   LAST_ERROR=""
   if [ "$DRY_RUN" = "true" ]; then
     log "[dry-run] gcloud $*"
     return 0
   fi
-  local out
+  local out attempt=1
   LAST_OUTPUT=""
-  if out=$(gcloud "$@" 2>&1); then
-    LAST_OUTPUT="$out"
-    return 0
-  fi
+  while true; do
+    if out=$(gcloud "$@" 2>&1); then
+      LAST_OUTPUT="$out"
+      return 0
+    fi
+    if [ "$attempt" -ge "$RETRY_ATTEMPTS" ] || ! is_propagation_error "$out"; then
+      break
+    fi
+    log "   waiting for the new role to propagate (attempt $attempt of $RETRY_ATTEMPTS)"
+    sleep "$RETRY_SLEEP"
+    attempt=$((attempt + 1))
+  done
   LAST_ERROR="$out"
   return 1
 }

@@ -2,7 +2,9 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SA_NAME="corestack-auth"
+DEFAULT_SA_NAME="corestack-auth"
+SA_NAME="${SA_NAME:-}"
+ROLE_NAME="${ROLE_NAME:-}"
 
 . "$SCRIPT_DIR/lib/common.sh"
 . "$SCRIPT_DIR/lib/project.sh"
@@ -13,7 +15,6 @@ ACCOUNT_TYPE="${ACCOUNT_TYPE:-}"
 INTERACTIVE=false
 ASSESSMENT="${ASSESSMENT:-}"
 MODULE="${MODULE:-}"
-CUSTOM_ROLE="${CUSTOM_ROLE:-}"
 PROJECT_ID="${PROJECT_ID:-}"
 ORG_ID="${ORG_ID:-}"
 FOLDER_ID="${FOLDER_ID:-}"
@@ -32,10 +33,11 @@ Run without options to be prompted. Options skip the matching prompt.
   --account-type  billing|individual|organization|folder|parent-billing
   --assessment    read|write          (write = read + write)
   --module        finops|cloudops|all
-  --custom-role   existing custom role (full name, or an id that exists in each project)
   --project-id ID | --org-id ID | --folder-id ID
   --billing-account ID  --billing-project ID  --bucket NAME  --table-id PROJECT.DATASET.TABLE
   --home-project ID     project that owns the CoreStack service account (organization and folder runs)
+  --sa-name NAME        service account name (default corestack-auth)
+  --role-name NAME      custom role id for the project role (default corestack<Read|Write><Module>)
   --key-file PATH       where to write the service account key
   --dry-run             print what would change, change nothing
 USAGE
@@ -46,7 +48,6 @@ while [ $# -gt 0 ]; do
     --account-type) ACCOUNT_TYPE="$2"; shift 2 ;;
     --assessment) ASSESSMENT="$2"; shift 2 ;;
     --module) MODULE="$2"; shift 2 ;;
-    --custom-role) CUSTOM_ROLE="$2"; shift 2 ;;
     --project-id) PROJECT_ID="$2"; shift 2 ;;
     --org-id) ORG_ID="$2"; shift 2 ;;
     --folder-id) FOLDER_ID="$2"; shift 2 ;;
@@ -55,6 +56,8 @@ while [ $# -gt 0 ]; do
     --bucket) BUCKET_INPUT="$2"; shift 2 ;;
     --table-id) TABLE_ID="$2"; shift 2 ;;
     --home-project) HOME_PROJECT="$2"; shift 2 ;;
+    --sa-name) SA_NAME="$2"; shift 2 ;;
+    --role-name) ROLE_NAME="$2"; shift 2 ;;
     --key-file) KEY_FILE="$2"; shift 2 ;;
     --dry-run) DRY_RUN=true; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -141,8 +144,18 @@ collect_inputs() {
       ;;
   esac
 
-  if [ -z "$CUSTOM_ROLE" ] && [ "$INTERACTIVE" = "true" ]; then
-    CUSTOM_ROLE=$(prompt_value "Existing custom role with the CoreStack permissions (optional, press Enter to skip)")
+  if [ -z "$SA_NAME" ] && [ "$INTERACTIVE" = "true" ]; then
+    SA_NAME=$(prompt_value "Service account name (optional, press Enter for $DEFAULT_SA_NAME)")
+  fi
+  if [ -z "$ROLE_NAME" ] && [ "$INTERACTIVE" = "true" ]; then
+    ROLE_NAME=$(prompt_value "Custom role name (optional, press Enter for the default)")
+  fi
+  SA_NAME="${SA_NAME:-$DEFAULT_SA_NAME}"
+  printf '%s' "$SA_NAME" | grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' \
+    || die "service account name must be 6-30 characters: lowercase letters, digits and hyphens, starting with a letter"
+  if [ -n "$ROLE_NAME" ]; then
+    printf '%s' "$ROLE_NAME" | grep -Eq '^[a-zA-Z0-9_.]{3,64}$' \
+      || die "role name must be 3-64 characters: letters, digits, underscores and dots"
   fi
 }
 
@@ -163,16 +176,21 @@ main() {
   preflight
 
   PERMS_DIR=$(permissions_dir_for "$ASSESSMENT" "$MODULE")
-  ROLE_ID=$(role_id_for "$ASSESSMENT" "$MODULE")
+  ROLE_ID="${ROLE_NAME:-$(role_id_for "$ASSESSMENT" "$MODULE")}"
   SA_EMAIL="$SA_NAME@$HOME_PROJECT.iam.gserviceaccount.com"
-  KEY_FILE="${KEY_FILE:-$PWD/corestack-$HOME_PROJECT-key.json}"
+  if [ "$SA_NAME" = "$DEFAULT_SA_NAME" ]; then
+    KEY_FILE="${KEY_FILE:-$PWD/corestack-$HOME_PROJECT-key.json}"
+  else
+    KEY_FILE="${KEY_FILE:-$PWD/corestack-$HOME_PROJECT-$SA_NAME-key.json}"
+  fi
 
   log ""
   log "Account type : $ACCOUNT_TYPE"
   log "Assessment   : $ASSESSMENT"
   log "Module       : $MODULE"
+  log "Service acct : $SA_EMAIL"
+  log "Role id      : $ROLE_ID"
   log "Permissions  : $(wc -l < "$PERMS_DIR/permissions.txt" | tr -d ' ') from $PERMS_DIR"
-  [ -n "$CUSTOM_ROLE" ] && log "Custom role  : $CUSTOM_ROLE (role creation skipped)"
 
   if ! ensure_service_account "$HOME_PROJECT" "$SA_EMAIL"; then
     record_error "$HOME_PROJECT" "service-account" "$LAST_ERROR"

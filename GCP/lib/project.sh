@@ -136,41 +136,18 @@ onboard_project() {
     record_error "$project" "$step" "$LAST_ERROR"
     return 1
   fi
-  if [ -n "$CUSTOM_ROLE" ]; then
-    role_resource="$CUSTOM_ROLE"
-    case "$role_resource" in
-      projects/*|organizations/*|roles/*) ;;
-      *) role_resource="projects/$project/roles/$role_resource" ;;
-    esac
-    warn_custom_role_gaps "$project" "$role_resource"
-  else
-    step="create-role"
-    if ! ensure_custom_role "--project" "$project" "$ROLE_ID" "CoreStack $ASSESSMENT $MODULE" "$PERMS_DIR/permissions.txt"; then
-      record_error "$project" "$step" "$LAST_ERROR"
-      return 1
-    fi
-    step="verify-role"
-    report_role_gaps "$project" "--project" "$project" "$ROLE_ID" "$PERMS_DIR/permissions.txt" || return 1
-    role_resource="projects/$project/roles/$ROLE_ID"
+  step="create-role"
+  if ! ensure_custom_role "--project" "$project" "$ROLE_ID" "CoreStack $ASSESSMENT $MODULE" "$PERMS_DIR/permissions.txt"; then
+    record_error "$project" "$step" "$LAST_ERROR"
+    return 1
   fi
+  step="verify-role"
+  report_role_gaps "$project" "--project" "$project" "$ROLE_ID" "$PERMS_DIR/permissions.txt" || return 1
+  role_resource="projects/$project/roles/$ROLE_ID"
   step="bind-role"
   if ! bind_project_role "$project" "$SA_EMAIL" "$role_resource"; then
     record_error "$project" "$step" "$LAST_ERROR"
     return 1
   fi
   log "   onboarded $project"
-}
-
-warn_custom_role_gaps() {
-  local project="$1" role_resource="$2" scope_flag scope_value role_id missing
-  [ "$DRY_RUN" = "true" ] && return 0
-  case "$role_resource" in
-    projects/*/roles/*) scope_flag="--project"; scope_value=$(printf '%s' "$role_resource" | cut -d/ -f2); role_id="${role_resource##*/}" ;;
-    organizations/*/roles/*) scope_flag="--organization"; scope_value=$(printf '%s' "$role_resource" | cut -d/ -f2); role_id="${role_resource##*/}" ;;
-    *) return 0 ;;
-  esac
-  missing=$(comm -23 <(sort -u "$PERMS_DIR/permissions.txt") <(role_permissions "$scope_flag" "$scope_value" "$role_id"))
-  if [ -n "$missing" ]; then
-    warn "Custom role $role_resource is missing $(printf '%s\n' "$missing" | wc -l | tr -d ' ') CoreStack permission(s) for $MODULE ($ASSESSMENT): $(printf '%s' "$missing" | tr '\n' ' ')"
-  fi
 }
