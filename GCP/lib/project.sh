@@ -45,6 +45,17 @@ role_exists() {
   gcloud iam roles describe "$role_id" "$scope_flag=$scope_value" >/dev/null 2>&1
 }
 
+warn_testing_permissions() {
+  local flat listed
+  flat=$(printf '%s' "$LAST_OUTPUT" | tr '\n' ' ')
+  case "$flat" in
+    *TESTING*)
+      listed=$(printf '%s' "$flat" | sed -n 's/.*permissions \[\([^]]*\)\].*/\1/p' | head -1 | tr -d ' ')
+      warn "Google marks these permissions as TESTING and may remove them: ${listed:-see gcloud output}. The role was created with them; re-running will fail if Google removes one."
+      ;;
+  esac
+}
+
 ensure_custom_role() {
   local scope_flag="$1" scope_value="$2" role_id="$3" title="$4" perms_file="$5" csv
   csv=$(list_to_csv "$perms_file")
@@ -53,11 +64,12 @@ ensure_custom_role() {
     return 0
   fi
   if role_exists "$scope_flag" "$scope_value" "$role_id"; then
-    run_gcloud iam roles update "$role_id" "$scope_flag=$scope_value" --permissions="$csv" --stage=GA || return 1
+    run_gcloud iam roles update "$role_id" "$scope_flag=$scope_value" --permissions="$csv" --stage=GA --quiet || return 1
   else
     run_gcloud iam roles create "$role_id" "$scope_flag=$scope_value" --title="$title" \
-      --description="CoreStack onboarding role" --permissions="$csv" --stage=GA || return 1
+      --description="CoreStack onboarding role" --permissions="$csv" --stage=GA --quiet || return 1
   fi
+  warn_testing_permissions
 }
 
 role_permissions() {

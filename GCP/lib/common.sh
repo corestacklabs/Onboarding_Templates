@@ -5,6 +5,7 @@ ERR_PROJECTS=()
 ERR_STEPS=()
 ERR_MESSAGES=()
 LAST_ERROR=""
+LAST_OUTPUT=""
 
 log() {
   printf '%s\n' "$*"
@@ -34,7 +35,9 @@ run_gcloud() {
     return 0
   fi
   local out
+  LAST_OUTPUT=""
   if out=$(gcloud "$@" 2>&1); then
+    LAST_OUTPUT="$out"
     return 0
   fi
   LAST_ERROR="$out"
