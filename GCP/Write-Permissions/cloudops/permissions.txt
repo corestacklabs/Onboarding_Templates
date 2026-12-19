@@ -13,7 +13,6 @@ cloudfunctions.functions.list
 cloudkms.cryptoKeys.list
 cloudkms.keyRings.list
 cloudscheduler.jobs.list
-cloudsecurityscanner.scanConfigs.list
 cloudsql.backupRuns.list
 cloudsql.databases.list
 cloudsql.instances.list

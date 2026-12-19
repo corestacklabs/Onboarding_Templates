@@ -4,7 +4,6 @@ appengine.services.list
 appengine.versions.list
 cloudfunctions.functions.list
 cloudscheduler.jobs.list
-cloudsecurityscanner.scanConfigs.list
 cloudsql.backupRuns.list
 cloudsql.databases.list
 cloudsql.instances.list

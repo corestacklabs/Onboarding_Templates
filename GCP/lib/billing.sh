@@ -16,7 +16,10 @@ dataset_location() {
 
 bucket_owner_project() {
   local bucket="$1" number
-  number=$(gcloud storage buckets describe "gs://$bucket" --format="value(projectNumber)" 2>/dev/null)
+  number=$(gcloud storage buckets describe "gs://$bucket" --raw --format=json 2>/dev/null \
+    | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+print(d.get("projectNumber") or d.get("project_number") or "")' 2>/dev/null)
   [ -n "$number" ] && gcloud projects describe "$number" --format="value(projectId)" 2>/dev/null
 }
 
@@ -126,7 +129,14 @@ onboard_billing() {
   fi
   prepare_bucket "$project" "$requested_bucket" "$location" || return 1
   owner=$(bucket_owner_project "$BUCKET_NAME")
-  owner="${owner:-$project}"
+  if [ -z "$owner" ]; then
+    if [ "$DRY_RUN" = "true" ]; then
+      owner="$project"
+    else
+      record_error "$project" "bucket-owner" "cannot find the project that owns bucket $BUCKET_NAME (need storage.buckets.get on it and resourcemanager.projects.get on its project)"
+      return 1
+    fi
+  fi
   grant_bucket_read "$project" "$owner" || return 1
   grant_budgets_read "$project" "$billing_account" || return 1
   create_scheduled_queries "$project" "$location" || return 1
