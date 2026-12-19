@@ -30,14 +30,12 @@ compute.images.list
 compute.instanceGroups.list
 compute.instanceTemplates.list
 compute.instances.list
-compute.interconnects.list
 compute.machineImages.list
 compute.networkEndpointGroups.list
 compute.networks.list
 compute.nodeGroups.list
 compute.routers.list
 compute.routes.list
-compute.securityPolicies.list
 compute.snapshots.list
 compute.sslPolicies.list
 compute.targetHttpProxies.list
