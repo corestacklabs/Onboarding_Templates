@@ -20,9 +20,11 @@ die() {
 }
 
 record_error() {
+  local message
+  message=$(printf '%s' "$3" | tr '\n' ' ' | sed -e 's/  */ /g' -e 's/ Help Token:.*//' -e 's/^ //')
   ERR_PROJECTS+=("$1")
   ERR_STEPS+=("$2")
-  ERR_MESSAGES+=("$3")
+  ERR_MESSAGES+=("${message:0:300}")
 }
 
 run_gcloud() {
@@ -88,8 +90,7 @@ print_error_summary() {
   log "Errors ($count):"
   printf '%-40s %-28s %s\n' "PROJECT" "STEP" "MESSAGE"
   for ((i = 0; i < count; i++)); do
-    printf '%-40s %-28s %s\n' "${ERR_PROJECTS[$i]}" "${ERR_STEPS[$i]}" "${ERR_MESSAGES[$i]}" | head -c 400
-    printf '\n'
+    printf '%-40s %-28s %s\n' "${ERR_PROJECTS[$i]}" "${ERR_STEPS[$i]}" "${ERR_MESSAGES[$i]}"
   done
 }
 

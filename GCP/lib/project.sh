@@ -19,13 +19,25 @@ permissions_dir_for() {
   printf '%s/%s-Permissions/%s' "$SCRIPT_DIR" "$assessment" "$module"
 }
 
+ENABLE_BATCH_SIZE=20
+
 enable_apis() {
   local project="$1" apis_file="$2" api
-  local apis=()
+  local batch=() count=0
   while IFS= read -r api; do
-    [ -n "$api" ] && apis+=("$api")
+    [ -z "$api" ] && continue
+    batch+=("$api")
+    count=$((count + 1))
+    if [ "$count" -eq "$ENABLE_BATCH_SIZE" ]; then
+      run_gcloud services enable "${batch[@]}" --project "$project" || return 1
+      batch=()
+      count=0
+    fi
   done < "$apis_file"
-  run_gcloud services enable "${apis[@]}" --project "$project"
+  if [ "$count" -gt 0 ]; then
+    run_gcloud services enable "${batch[@]}" --project "$project" || return 1
+  fi
+  return 0
 }
 
 role_exists() {
@@ -79,7 +91,7 @@ ensure_service_account() {
 }
 
 create_service_account_key() {
-  local email="$1" key_file="$2"
+  local email="$1" key_file="$2" previous_umask status
   if [ -e "$key_file" ]; then
     warn "Key file $key_file already exists, not creating a new key."
     return 0
@@ -88,7 +100,12 @@ create_service_account_key() {
     log "[dry-run] create key file $key_file for $email"
     return 0
   fi
-  (umask 077 && run_gcloud iam service-accounts keys create "$key_file" --iam-account "$email") || return 1
+  previous_umask=$(umask)
+  umask 077
+  run_gcloud iam service-accounts keys create "$key_file" --iam-account "$email"
+  status=$?
+  umask "$previous_umask"
+  [ "$status" -eq 0 ] || return 1
   chmod 600 "$key_file"
 }
 
