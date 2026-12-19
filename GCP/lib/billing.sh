@@ -72,6 +72,10 @@ render_query() {
   sed -e "s|__BUCKET__|$BUCKET_NAME|g" -e "s|__TABLE_ID__|$TABLE_ID|g" "$1"
 }
 
+clean_bq_error() {
+  grep -v -e 'RequestsDependencyWarning' -e 'warnings\.warn' -e '^[[:space:]]*$' "$1" | tr '\n' ' '
+}
+
 create_scheduled_queries() {
   local project="$1" location="$2" index=0 name schedule display sql params existing bq_err
   bq_err=$(mktemp)
@@ -94,14 +98,15 @@ create_scheduled_queries() {
       log "[dry-run] bq mk --transfer_config $display (schedule: $schedule) in $location"
       continue
     fi
+    log "   creating scheduled query $display (if bq shows a Google URL, open it, authorize, and paste the code it gives you)"
     if [ "$schedule" = "none" ]; then
       bq mk --transfer_config --project_id="$project" --location="$location" --data_source=scheduled_query \
-        --display_name="$display" --no_auto_scheduling --params="$params" >/dev/null 2>"$bq_err" \
-        || { record_error "$project" "scheduled-query" "$display: $(tr '\n' ' ' < "$bq_err")"; rm -f "$bq_err"; return 1; }
+        --display_name="$display" --no_auto_scheduling --params="$params" 2> >(tee "$bq_err" >&2) \
+        || { sleep 1; record_error "$project" "scheduled-query" "$display: $(clean_bq_error "$bq_err")"; rm -f "$bq_err"; return 1; }
     else
       bq mk --transfer_config --project_id="$project" --location="$location" --data_source=scheduled_query \
-        --display_name="$display" --schedule="$schedule" --params="$params" >/dev/null 2>"$bq_err" \
-        || { record_error "$project" "scheduled-query" "$display: $(tr '\n' ' ' < "$bq_err")"; rm -f "$bq_err"; return 1; }
+        --display_name="$display" --schedule="$schedule" --params="$params" 2> >(tee "$bq_err" >&2) \
+        || { sleep 1; record_error "$project" "scheduled-query" "$display: $(clean_bq_error "$bq_err")"; rm -f "$bq_err"; return 1; }
     fi
     : > "$bq_err"
   done < "$SCRIPT_DIR/billing/queries/schedules.txt"
