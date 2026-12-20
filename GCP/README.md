@@ -28,6 +28,10 @@ Follow-up prompts: Billing and Parent Billing ask for the billing account id, th
 
 Two optional prompts at the end: **service account name** (default `corestack-auth`) and **custom role name** (default `corestack<Read|Write><Module>`, for example `corestackReadFinops`). Use different names when the same home project is onboarded more than once, for example a billing project and an individual project that are the same project, so each run gets its own service account and role instead of sharing one. A non-default service account name is added to the default key file name.
 
+**Existing scheduled queries and bucket:** for Billing and Parent Billing, choose "They already exist, skip creating them" (or pass `--skip-queries --bucket NAME`). The script then creates no query and no bucket, asks for no table id and no Google consent code, and only grants bucket read and budget read, creates the project role and binds it. The bucket must already exist.
+
+**Read vs Write:** Read roles hold least-privilege, low-risk inventory only. Write roles hold every inventory list plus the write permissions, so a Write role has more read permissions than the matching Read role by design.
+
 Every prompt has a flag (`./onboard.sh --help`). `--dry-run` prints every change without making any.
 
 ## What it does

@@ -130,9 +130,13 @@ ensure_service_account() {
 
 create_service_account_key() {
   local email="$1" key_file="$2" previous_umask status
-  if [ -e "$key_file" ]; then
+  if [ -s "$key_file" ] && grep -q '"private_key"' "$key_file"; then
     warn "Key file $key_file already exists, not creating a new key."
     return 0
+  fi
+  if [ -e "$key_file" ]; then
+    warn "Key file $key_file exists but holds no key, replacing it."
+    [ "$DRY_RUN" = "true" ] || rm -f "$key_file"
   fi
   if [ "$DRY_RUN" = "true" ]; then
     log "[dry-run] create key file $key_file for $email"
@@ -143,7 +147,15 @@ create_service_account_key() {
   run_gcloud iam service-accounts keys create "$key_file" --iam-account "$email"
   status=$?
   umask "$previous_umask"
-  [ "$status" -eq 0 ] || return 1
+  if [ "$status" -ne 0 ]; then
+    rm -f "$key_file"
+    return 1
+  fi
+  if [ ! -s "$key_file" ] || ! grep -q '"private_key"' "$key_file"; then
+    rm -f "$key_file"
+    LAST_ERROR="gcloud reported success but the key file $key_file holds no key"
+    return 1
+  fi
   chmod 600 "$key_file"
 }
 

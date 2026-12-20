@@ -144,8 +144,42 @@ create_scheduled_queries() {
   rm -f "$bq_err"
 }
 
+resolve_bucket_owner() {
+  local project="$1"
+  BUCKET_OWNER=$(bucket_owner_project "$BUCKET_NAME")
+  if [ -z "$BUCKET_OWNER" ]; then
+    if [ "$DRY_RUN" = "true" ]; then
+      BUCKET_OWNER="$project"
+    else
+      record_error "$project" "bucket-owner" "cannot find the project that owns bucket $BUCKET_NAME (need storage.buckets.get on it and resourcemanager.projects.get on its project)"
+      return 1
+    fi
+  fi
+}
+
+onboard_billing_existing() {
+  local project="$1" billing_account="$2" requested_bucket="$3"
+  if [ -z "$requested_bucket" ]; then
+    record_error "$project" "bucket-check" "a bucket name is required when the scheduled queries and bucket already exist"
+    return 1
+  fi
+  if ! enable_apis "$project" "$SCRIPT_DIR/billing/apis.txt"; then
+    record_error "$project" "billing-apis" "$LAST_ERROR"
+    return 1
+  fi
+  log "Skipping the scheduled queries and bucket creation, they already exist."
+  prepare_bucket "$project" "$requested_bucket" "" || return 1
+  resolve_bucket_owner "$project" || return 1
+  grant_bucket_read "$project" "$BUCKET_OWNER" || return 1
+  grant_budgets_read "$project" "$billing_account" || return 1
+}
+
 onboard_billing() {
-  local project="$1" billing_account="$2" requested_bucket="$3" location owner EXPORT_TYPE
+  local project="$1" billing_account="$2" requested_bucket="$3" location EXPORT_TYPE
+  if [ "$SKIP_QUERIES" = "true" ]; then
+    onboard_billing_existing "$project" "$billing_account" "$requested_bucket"
+    return $?
+  fi
   if [ -z "$TABLE_ID" ]; then
     record_error "$project" "billing-input" "billing export table id is required"
     return 1
@@ -187,16 +221,8 @@ onboard_billing() {
     fi
   fi
   prepare_bucket "$project" "$requested_bucket" "$location" || return 1
-  owner=$(bucket_owner_project "$BUCKET_NAME")
-  if [ -z "$owner" ]; then
-    if [ "$DRY_RUN" = "true" ]; then
-      owner="$project"
-    else
-      record_error "$project" "bucket-owner" "cannot find the project that owns bucket $BUCKET_NAME (need storage.buckets.get on it and resourcemanager.projects.get on its project)"
-      return 1
-    fi
-  fi
-  grant_bucket_read "$project" "$owner" || return 1
+  resolve_bucket_owner "$project" || return 1
+  grant_bucket_read "$project" "$BUCKET_OWNER" || return 1
   grant_budgets_read "$project" "$billing_account" || return 1
   create_scheduled_queries "$project" "$location" || return 1
 }

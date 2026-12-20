@@ -33,7 +33,7 @@ RETRY_SLEEP="${RETRY_SLEEP:-10}"
 
 is_propagation_error() {
   case "$1" in
-    *"does not exist in the resource's hierarchy"*|*"role"*"does not exist"*|*"Role"*"does not exist"*) return 0 ;;
+    *"does not exist in the resource's hierarchy"*|*"ervice account"*"does not exist"*|*"NOT_FOUND"*"ervice account"*|*"role"*"does not exist"*|*"Role"*"does not exist"*) return 0 ;;
   esac
   return 1
 }
