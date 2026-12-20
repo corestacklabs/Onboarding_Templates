@@ -208,7 +208,8 @@ main() {
       onboard_project "$PROJECT_ID"
       ;;
     billing|parent-billing)
-      onboard_project "$PROJECT_ID" && onboard_billing "$PROJECT_ID" "$BILLING_ACCOUNT" "$BUCKET_INPUT"
+      onboard_project "$PROJECT_ID"
+      onboard_billing "$PROJECT_ID" "$BILLING_ACCOUNT" "$BUCKET_INPUT"
       ;;
     organization)
       onboard_hierarchy organization "$ORG_ID"
