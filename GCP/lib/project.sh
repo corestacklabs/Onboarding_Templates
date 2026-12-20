@@ -21,21 +21,46 @@ permissions_dir_for() {
 
 ENABLE_BATCH_SIZE=20
 
+enable_one_batch() {
+  local project="$1" api status=0
+  shift
+  if run_gcloud services enable "$@" --project "$project"; then
+    return 0
+  fi
+  if [ "$#" -eq 1 ]; then
+    ENABLE_FAILED+=("$1")
+    [ -n "$ENABLE_FIRST_ERROR" ] || ENABLE_FIRST_ERROR="$LAST_ERROR"
+    return 1
+  fi
+  [ -n "$ENABLE_FIRST_ERROR" ] || ENABLE_FIRST_ERROR="$LAST_ERROR"
+  for api in "$@"; do
+    enable_one_batch "$project" "$api" || status=1
+  done
+  return "$status"
+}
+
 enable_apis() {
   local project="$1" apis_file="$2" api
-  local batch=() count=0
+  local batch=() count=0 summary
+  ENABLE_FAILED=()
+  ENABLE_FIRST_ERROR=""
   while IFS= read -r api; do
     [ -z "$api" ] && continue
     batch+=("$api")
     count=$((count + 1))
     if [ "$count" -eq "$ENABLE_BATCH_SIZE" ]; then
-      run_gcloud services enable "${batch[@]}" --project "$project" || return 1
+      enable_one_batch "$project" "${batch[@]}"
       batch=()
       count=0
     fi
   done < "$apis_file"
   if [ "$count" -gt 0 ]; then
-    run_gcloud services enable "${batch[@]}" --project "$project" || return 1
+    enable_one_batch "$project" "${batch[@]}"
+  fi
+  if [ "${#ENABLE_FAILED[@]}" -gt 0 ]; then
+    summary="could not enable ${#ENABLE_FAILED[@]} API(s): ${ENABLE_FAILED[*]}. First error: $ENABLE_FIRST_ERROR"
+    LAST_ERROR="$summary"
+    return 1
   fi
   return 0
 }
@@ -127,14 +152,25 @@ bind_project_role() {
     --condition=None
 }
 
+project_billing_enabled() {
+  local state
+  state=$(gcloud billing projects describe "$1" --format="value(billingEnabled)" 2>/dev/null) || return 2
+  case "$state" in
+    True|true) return 0 ;;
+    False|false) return 1 ;;
+    *) return 2 ;;
+  esac
+}
+
 onboard_project() {
-  local project="$1" step role_resource
+  local project="$1" step role_resource failed=0
   log ""
   log "== Project: $project"
   step="enable-apis"
   if ! enable_apis "$project" "$PERMS_DIR/apis.txt"; then
     record_error "$project" "$step" "$LAST_ERROR"
-    return 1
+    warn "continuing with the role for $project although some APIs could not be enabled"
+    failed=1
   fi
   step="create-role"
   if ! ensure_custom_role "--project" "$project" "$ROLE_ID" "CoreStack $ASSESSMENT $MODULE" "$PERMS_DIR/permissions.txt"; then
@@ -142,12 +178,17 @@ onboard_project() {
     return 1
   fi
   step="verify-role"
-  report_role_gaps "$project" "--project" "$project" "$ROLE_ID" "$PERMS_DIR/permissions.txt" || return 1
+  report_role_gaps "$project" "--project" "$project" "$ROLE_ID" "$PERMS_DIR/permissions.txt" || failed=1
   role_resource="projects/$project/roles/$ROLE_ID"
   step="bind-role"
   if ! bind_project_role "$project" "$SA_EMAIL" "$role_resource"; then
     record_error "$project" "$step" "$LAST_ERROR"
     return 1
   fi
-  log "   onboarded $project"
+  if [ "$failed" -eq 0 ]; then
+    log "   onboarded $project"
+  else
+    log "   role bound on $project, with errors (see the summary)"
+  fi
+  return "$failed"
 }

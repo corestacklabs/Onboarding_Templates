@@ -62,11 +62,20 @@ onboard_hierarchy() {
     record_error "$parent_type/$parent_id" "list-projects" "no active projects found, or the caller cannot list them"
     return 1
   fi
+  local skipped=() billing_state
   for project in $projects; do
+    project_billing_enabled "$project"
+    billing_state=$?
+    if [ "$billing_state" -eq 1 ] && [ "$DRY_RUN" != "true" ]; then
+      warn "skipping $project: billing is disabled on this project"
+      skipped+=("$project")
+      continue
+    fi
     count=$((count + 1))
     onboard_project "$project" || failed=$((failed + 1))
   done
   log ""
-  log "Projects processed: $count, with errors: $failed"
+  log "Projects processed: $count, with errors: $failed, skipped (billing disabled): ${#skipped[@]}"
+  [ "${#skipped[@]}" -gt 0 ] && log "Skipped projects: ${skipped[*]}"
   [ "$failed" -eq 0 ]
 }
