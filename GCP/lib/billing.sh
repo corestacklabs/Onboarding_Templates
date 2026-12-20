@@ -14,6 +14,13 @@ dataset_location() {
   bq show --format=prettyjson "$dataset_ref" 2>/dev/null | awk -F'"' '/"location"/ {print $4; exit}'
 }
 
+table_has_resource_column() {
+  local table_id="$1" ref schema
+  ref=$(printf '%s' "$table_id" | awk -F. '{print $1 ":" $2 "." $3}')
+  schema=$(bq show --schema --format=json "$ref" 2>/dev/null) || return 2
+  printf '%s' "$schema" | grep -q '"name": *"resource"'
+}
+
 bucket_owner_project() {
   local bucket="$1" number
   number=$(gcloud storage buckets describe "gs://$bucket" --raw --format=json 2>/dev/null \
@@ -68,8 +75,27 @@ grant_budgets_read() {
   fi
 }
 
+export_type_for_table() {
+  local name
+  name=$(printf '%s' "$1" | awk -F. '{print $3}')
+  case "$name" in
+    gcp_billing_export_resource_v1_*) printf 'detailed' ;;
+    gcp_billing_export_v1_*) printf 'standard' ;;
+    *) printf '' ;;
+  esac
+}
+
 render_query() {
-  sed -e "s|__BUCKET__|$BUCKET_NAME|g" -e "s|__TABLE_ID__|$TABLE_ID|g" "$1"
+  local resource_key resource_col
+  if [ "$EXPORT_TYPE" = "detailed" ]; then
+    resource_key="resource,"
+    resource_col="ANY_VALUE(resource) AS resource"
+  else
+    resource_key=""
+    resource_col="CAST(NULL AS STRUCT<name STRING, global_name STRING>) AS resource"
+  fi
+  sed -e "s|__BUCKET__|$BUCKET_NAME|g" -e "s|__TABLE_ID__|$TABLE_ID|g" \
+      -e "s|__RESOURCE_KEY__|$resource_key|g" -e "s|__RESOURCE_COL__|$resource_col|g" "$1"
 }
 
 clean_bq_error() {
@@ -114,7 +140,7 @@ create_scheduled_queries() {
 }
 
 onboard_billing() {
-  local project="$1" billing_account="$2" requested_bucket="$3" location owner
+  local project="$1" billing_account="$2" requested_bucket="$3" location owner EXPORT_TYPE
   if [ -z "$TABLE_ID" ]; then
     record_error "$project" "billing-input" "billing export table id is required"
     return 1
@@ -122,6 +148,29 @@ onboard_billing() {
   if ! enable_apis "$project" "$SCRIPT_DIR/billing/apis.txt"; then
     record_error "$project" "billing-apis" "$LAST_ERROR"
     return 1
+  fi
+  if [ "$(printf '%s' "$TABLE_ID" | awk -F. '{print NF}')" != "3" ]; then
+    record_error "$project" "table-check" "table id must look like project.dataset.table, got: $TABLE_ID"
+    return 1
+  fi
+  EXPORT_TYPE=$(export_type_for_table "$TABLE_ID")
+  if [ -z "$EXPORT_TYPE" ]; then
+    record_error "$project" "table-check" "cannot tell the export type from $TABLE_ID. Expected gcp_billing_export_v1_<ID> (Standard) or gcp_billing_export_resource_v1_<ID> (Detailed)"
+    return 1
+  fi
+  if [ "$ACCOUNT_TYPE" = "parent-billing" ] && [ "$EXPORT_TYPE" != "standard" ]; then
+    record_error "$project" "table-check" "Parent Billing uses the Standard usage cost export (gcp_billing_export_v1_<ID>), got $TABLE_ID"
+    return 1
+  fi
+  log "Billing export : $EXPORT_TYPE ($TABLE_ID)"
+  if [ "$DRY_RUN" != "true" ] && [ "$EXPORT_TYPE" = "detailed" ]; then
+    table_has_resource_column "$TABLE_ID"
+    case $? in
+      0) ;;
+      1) record_error "$project" "table-check" "$TABLE_ID is named like the Detailed export but has no resource column"
+         return 1 ;;
+      *) warn "could not read the schema of $TABLE_ID, skipping the check that it has a resource column" ;;
+    esac
   fi
   location=$(dataset_location "$TABLE_ID")
   if [ -z "$location" ]; then

@@ -23,7 +23,7 @@ WITH
           location,
           consumption_model,
           price,
-          resource,
+          __RESOURCE_KEY__
           labels,
           system_labels,
           tags,
@@ -55,7 +55,7 @@ WITH
       ANY_VALUE(location) AS location,
       ANY_VALUE(consumption_model) AS consumption_model,
       ANY_VALUE(price) AS price,
-      ANY_VALUE(resource) AS resource,
+      __RESOURCE_COL__,
       ANY_VALUE(labels) AS labels,
       ANY_VALUE(system_labels) AS system_labels,
       ANY_VALUE(tags) AS tags,
