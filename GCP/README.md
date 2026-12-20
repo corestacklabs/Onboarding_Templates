@@ -24,6 +24,8 @@ Prompts, with defaults:
 
 Follow-up prompts: Billing and Parent Billing ask for the billing account id, the project for the BigQuery transfer, an optional bucket (left empty, a bucket named `corestack-billing-bucket` is created) and the billing export table id (`project.dataset.table`). Individual asks for the project id, Organization for the org id, Folder for the folder id. Organization and Folder also ask for a home project id.
 
+**Export type** is taken from the table name, not asked: `gcp_billing_export_resource_v1_<ID>` is the Detailed usage cost export, `gcp_billing_export_v1_<ID>` is the Standard one, and any other name stops the script. Detailed keeps the `resource` column in the exported data; Standard has no such column, so the same queries write it as NULL and the output schema is unchanged. Parent Billing accepts only the Standard export. For a Detailed table the script also checks that the `resource` column exists.
+
 Two optional prompts at the end: **service account name** (default `corestack-auth`) and **custom role name** (default `corestack<Read|Write><Module>`, for example `corestackReadFinops`). Use different names when the same home project is onboarded more than once, for example a billing project and an individual project that are the same project, so each run gets its own service account and role instead of sharing one. A non-default service account name is added to the default key file name.
 
 Every prompt has a flag (`./onboard.sh --help`). `--dry-run` prints every change without making any.

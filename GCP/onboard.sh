@@ -120,7 +120,7 @@ collect_inputs() {
         log "Note: if the bucket name is left empty, a bucket named $DEFAULT_BUCKET_NAME is created."
         BUCKET_INPUT=$(prompt_value "Existing bucket name (optional)")
       fi
-      [ -n "$TABLE_ID" ] || TABLE_ID=$(prompt_value "Billing export table id (project.dataset.table)")
+      [ -n "$TABLE_ID" ] || TABLE_ID=$(prompt_value "Billing export table id (project.dataset.gcp_billing_export_v1_<ID> for Standard, gcp_billing_export_resource_v1_<ID> for Detailed)")
       [ -n "$BILLING_ACCOUNT" ] && [ -n "$BILLING_PROJECT" ] && [ -n "$TABLE_ID" ] || die "billing account, project and table id are required"
       PROJECT_ID="$BILLING_PROJECT"
       HOME_PROJECT="$BILLING_PROJECT"
