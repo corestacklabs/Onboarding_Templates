@@ -86,16 +86,21 @@ export_type_for_table() {
 }
 
 render_query() {
-  local resource_key resource_col
+  local resource_key resource_col subscription_key subscription_col
   if [ "$EXPORT_TYPE" = "detailed" ]; then
     resource_key="resource,"
     resource_col="ANY_VALUE(resource) AS resource"
+    subscription_key="subscription"
+    subscription_col="ANY_VALUE(subscription) AS subscription"
   else
     resource_key=""
     resource_col="CAST(NULL AS STRUCT<name STRING, global_name STRING>) AS resource"
+    subscription_key="CAST(NULL AS STRING) AS subscription"
+    subscription_col="CAST(NULL AS STRUCT<instance_id STRING>) AS subscription"
   fi
   sed -e "s|__BUCKET__|$BUCKET_NAME|g" -e "s|__TABLE_ID__|$TABLE_ID|g" \
-      -e "s|__RESOURCE_KEY__|$resource_key|g" -e "s|__RESOURCE_COL__|$resource_col|g" "$1"
+      -e "s|__RESOURCE_KEY__|$resource_key|g" -e "s|__RESOURCE_COL__|$resource_col|g" \
+      -e "s|__SUBSCRIPTION_KEY__|$subscription_key|g" -e "s|__SUBSCRIPTION_COL__|$subscription_col|g" "$1"
 }
 
 clean_bq_error() {

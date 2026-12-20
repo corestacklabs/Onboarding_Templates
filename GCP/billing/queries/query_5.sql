@@ -33,7 +33,7 @@ WITH
           adjustment_info,
           seller_name,
           transaction_type,
-          subscription)) AS group_key
+          __SUBSCRIPTION_KEY__)) AS group_key
     FROM
       `__TABLE_ID__`
     WHERE
@@ -66,7 +66,7 @@ WITH
       ANY_VALUE(adjustment_info) AS adjustment_info,
       ANY_VALUE(seller_name) AS seller_name,
       ANY_VALUE(transaction_type) AS transaction_type,
-      ANY_VALUE(subscription) AS subscription,
+      __SUBSCRIPTION_COL__,
       STRUCT(
         SUM(usage.amount) AS amount,
         ANY_VALUE(usage.unit) AS unit,
