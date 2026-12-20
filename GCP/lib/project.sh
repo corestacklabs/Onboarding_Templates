@@ -20,6 +20,7 @@ permissions_dir_for() {
 }
 
 ENABLE_BATCH_SIZE=20
+ORG_LEVEL_ROLE=false
 
 enable_one_batch() {
   local project="$1" api status=0
@@ -169,8 +170,12 @@ onboard_project() {
   step="enable-apis"
   if ! enable_apis "$project" "$PERMS_DIR/apis.txt"; then
     record_error "$project" "$step" "$LAST_ERROR"
-    warn "continuing with the role for $project although some APIs could not be enabled"
+    [ "$ORG_LEVEL_ROLE" = "true" ] || warn "continuing with the role for $project although some APIs could not be enabled"
     failed=1
+  fi
+  if [ "$ORG_LEVEL_ROLE" = "true" ]; then
+    [ "$failed" -eq 0 ] && log "   APIs enabled on $project (access comes from the organization-level role)"
+    return "$failed"
   fi
   step="create-role"
   if ! ensure_custom_role "--project" "$project" "$ROLE_ID" "CoreStack $ASSESSMENT $MODULE" "$PERMS_DIR/permissions.txt"; then
