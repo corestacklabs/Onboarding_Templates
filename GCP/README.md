@@ -28,7 +28,7 @@ Follow-up prompts: Billing and Parent Billing ask for the billing account id, th
 
 Two optional prompts at the end: **service account name** (default `corestack-auth`) and **custom role name** (default `corestack<Read|Write><Module>`, for example `corestackReadFinops`). Use different names when the same home project is onboarded more than once, for example a billing project and an individual project that are the same project, so each run gets its own service account and role instead of sharing one. A non-default service account name is added to the default key file name.
 
-**Existing scheduled queries and bucket:** for Billing and Parent Billing, choose "They already exist, skip creating them" (or pass `--skip-queries --bucket NAME`). The script then creates no query and no bucket, asks for no table id and no Google consent code, and only grants bucket read and budget read, creates the project role and binds it. The bucket must already exist.
+**Existing scheduled queries and bucket:** for Billing and Parent Billing, choose "They already exist, skip creating them" (or pass `--skip-queries --bucket NAME`). The script then creates no query and no bucket, asks for no table id and no Google consent code, and only grants bucket read, creates the project role and binds it. The bucket must already exist.
 
 **Read vs Write:** Read roles hold least-privilege, low-risk inventory only. Write roles hold every inventory list plus the write permissions, so a Write role has more read permissions than the matching Read role by design.
 
@@ -42,30 +42,30 @@ Every prompt has a flag (`./onboard.sh --help`). `--dry-run` prints every change
 - **Organization:** the script creates the permission role once, at the organization (`organizations/<id>/roles/corestack<Read|Write><Module>`), and binds it once on the organization together with the discovery role, so every project below inherits access. Each project only gets its APIs enabled. The service account lives in the home project. The permission role is not created per project. Because access is inherited, a project cannot be excluded and new projects are covered automatically. An org-level custom role is rejected as a whole if any listed permission is not allowed at organization level; the error then names the permission.
 - **Folder:** Google does not allow custom roles at folder level, so a folder run creates the role in each project and binds it there.
 - **Organization / Folder:** the service account gets a discovery role at the org (a custom role) or folder (the predefined `roles/resourcemanager.folderViewer`, because Google does not allow custom roles at folder level). All projects below it, including nested folders, are onboarded. Projects with billing disabled are skipped with a warning (Organization and Folder runs only) and listed at the end; they are not errors. Inside a project, a failed `enable-apis` step does not stop the role: if only some APIs are blocked (for example by an organization policy), those are listed in the error and the role is still created and bound. If the role itself cannot be created or bound, that project is reported and the run moves on. An error in one project does not stop the others; a table of errors is printed at the end and the exit code is 1.
-- **Billing and Parent Billing:** the project steps above, then the bucket is checked (given) or created (blank), the three bucket permissions are granted **on that bucket only**, `billing.budgets.get/list` are granted on the billing account, and the five billing-export queries are created. Output: billing account id, project id, bucket name.
+- **Billing and Parent Billing:** the project steps above, then the bucket is checked (given) or created (blank), the three bucket permissions are granted **on that bucket only**, and the five billing-export queries are created. Output: billing account id, project id, bucket name.
 
 ## Layout
 
 ```
 Read-Permissions/{finops,cloudops,all}/    permissions.txt, apis.txt   read only
 Write-Permissions/{finops,cloudops,all}/   permissions.txt, apis.txt   read + write
-billing/        bucket-role.txt, budgets-role.txt, apis.txt, queries/
+billing/        bucket-role.txt, apis.txt, queries/
 org-folder/     read.txt
 lib/            script helpers
 ```
 
-Permissions are listed by full name in plain text files, one per line; there are no wildcards. The lists are edited by hand, and every permission in them must be used by the product code. The Read directory contains no write permission. Write-Finops is identical to Read-Finops because no Finops feature needs a write permission. Write-Cloudops adds the activity-log and alert resources CoreStack creates.
+Permissions are listed by full name in plain text files, one per line; there are no wildcards. The lists are edited by hand, and every permission in them must be used by the product code. The Read directory contains no write permission. Write-Finops adds the full inventory lists but no write permission. Write-Cloudops adds the activity-log and alert resources CoreStack creates.
 
 ## Deliberately not included
 
 - **BigQuery for the service account.** No `bigquery.jobs.*` and no `bigquery.tables.getData`. The cost-anomaly policy that would use them is excluded for now, and the BigQuery utilization sync (`process_big_query_data`) therefore does not work for customers onboarded with this script. The billing export queries run as the person running the script, so they stop if that person loses access.
 - `storage.objects.create`, all Deployment Manager permissions, retired Cloud IoT, every `*.setLabels`, every `*.delete` other than `monitoring.alertPolicies.delete`, `compute.instances.start/stop`, budget create/update/delete.
+- Budget read on the billing account. The script grants no role on the billing account, so CoreStack cannot list budgets for billing accounts onboarded with it.
 - Workload Identity Federation. The role for that path will be added later.
 - Deletion of topics, sinks, subscriptions and notification channels: no product code deletes them, so the customer removes them by hand.
 
 ## Open points for review
 
-- **Budgets role.** Custom roles can be bound on a billing account only if they are defined at the organization. The script therefore binds a predefined role (`roles/billing.viewer` by default, override with `BUDGETS_ROLE`). That is broader than the two permissions CoreStack uses. Google's documentation is inconsistent on whether Billing Account Viewer is enough for budget reads, so test it.
 - **Folder role.** `roles/resourcemanager.folderViewer` is predefined and may grant more than the four needed permissions (override with `FOLDER_DISCOVERY_ROLE`).
 - **Inferred names.** These names (the recommender permissions, the nine GKE object lists, `orgpolicy.policy.get`, `pubsub.topics.attachSubscription` and a few more) were derived from the REST methods and have not been confirmed. Confirm each with `gcloud iam list-testable-permissions //cloudresourcemanager.googleapis.com/projects/<project>`. A permission Google rejects makes role creation fail.
 - **TESTING-stage permissions.** `compute.interconnects.list` and `compute.securityPolicies.list` were removed from the lists because Google marks them TESTING (they may disappear). Interconnect and Cloud Armor policy inventory is therefore not collected. If another TESTING permission is ever listed, the script accepts it (`--quiet`) so it never waits for a prompt, and prints a warning naming it.
