@@ -2,7 +2,6 @@
 
 DEFAULT_BUCKET_NAME="corestack-billing-bucket"
 BUCKET_ROLE_ID="corestackBillingBucketRead"
-BUDGETS_ROLE="${BUDGETS_ROLE:-roles/billing.viewer}"
 
 bucket_exists() {
   gcloud storage buckets describe "gs://$1" >/dev/null 2>&1
@@ -62,15 +61,6 @@ grant_bucket_read() {
   if ! run_gcloud storage buckets add-iam-policy-binding "gs://$BUCKET_NAME" --member "serviceAccount:$SA_EMAIL" \
       --role "projects/$owner_project/roles/$BUCKET_ROLE_ID"; then
     record_error "$project" "bucket-binding" "$LAST_ERROR"
-    return 1
-  fi
-}
-
-grant_budgets_read() {
-  local project="$1" billing_account="$2"
-  if ! run_gcloud billing accounts add-iam-policy-binding "$billing_account" --member "serviceAccount:$SA_EMAIL" \
-      --role "$BUDGETS_ROLE"; then
-    record_error "$project" "budgets-binding" "$LAST_ERROR"
     return 1
   fi
 }
@@ -158,7 +148,7 @@ resolve_bucket_owner() {
 }
 
 onboard_billing_existing() {
-  local project="$1" billing_account="$2" requested_bucket="$3"
+  local project="$1" requested_bucket="$2"
   if [ -z "$requested_bucket" ]; then
     record_error "$project" "bucket-check" "a bucket name is required when the scheduled queries and bucket already exist"
     return 1
@@ -171,13 +161,12 @@ onboard_billing_existing() {
   prepare_bucket "$project" "$requested_bucket" "" || return 1
   resolve_bucket_owner "$project" || return 1
   grant_bucket_read "$project" "$BUCKET_OWNER" || return 1
-  grant_budgets_read "$project" "$billing_account" || return 1
 }
 
 onboard_billing() {
-  local project="$1" billing_account="$2" requested_bucket="$3" location EXPORT_TYPE
+  local project="$1" requested_bucket="$3" location EXPORT_TYPE
   if [ "$SKIP_QUERIES" = "true" ]; then
-    onboard_billing_existing "$project" "$billing_account" "$requested_bucket"
+    onboard_billing_existing "$project" "$requested_bucket"
     return $?
   fi
   if [ -z "$TABLE_ID" ]; then
@@ -223,6 +212,5 @@ onboard_billing() {
   prepare_bucket "$project" "$requested_bucket" "$location" || return 1
   resolve_bucket_owner "$project" || return 1
   grant_bucket_read "$project" "$BUCKET_OWNER" || return 1
-  grant_budgets_read "$project" "$billing_account" || return 1
   create_scheduled_queries "$project" "$location" || return 1
 }

@@ -1,2 +1,0 @@
-billing.budgets.get
-billing.budgets.list
