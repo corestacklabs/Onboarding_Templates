@@ -34,6 +34,20 @@ Two optional prompts at the end: **service account name** (default `corestack-au
 
 Every prompt has a flag (`./onboard.sh --help`). `--dry-run` prints every change without making any.
 
+## Permission check
+
+Before creating anything, the script asks Google which of the needed permissions you hold (`testIamPermissions`, so access through groups or custom roles counts). If any is missing it lists where, which permission and which role grants it, and stops with nothing changed.
+
+| Account type | Checked on |
+|---|---|
+| Every type | Home project: create the service account and key |
+| Individual | The project: enable APIs, manage custom roles, edit IAM |
+| Billing, Parent Billing | The same on the billing project, plus BigQuery (unless skipping queries) and the bucket or bucket creation |
+| Organization | The organization: manage custom roles, edit IAM, list projects and folders |
+| Folder | The folder: edit IAM, list projects |
+
+For Organization and Folder runs the individual projects are not checked up front: a project you cannot change is reported at the end and does not stop the others. Dry runs skip the check. `--skip-permission-check` turns it off.
+
 ## What it does
 
 - **One service account, one key.** `corestack-auth` is created in a home project (the project itself for Individual, the billing project for Billing, the project you name for Organization and Folder). The key is written to `corestack-<home-project>-key.json` with mode 600 and is never overwritten. Treat it as a secret and hand it to CoreStack over a secure channel.

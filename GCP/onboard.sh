@@ -10,6 +10,7 @@ ROLE_NAME="${ROLE_NAME:-}"
 . "$SCRIPT_DIR/lib/project.sh"
 . "$SCRIPT_DIR/lib/billing.sh"
 . "$SCRIPT_DIR/lib/hierarchy.sh"
+. "$SCRIPT_DIR/lib/preflight.sh"
 
 ACCOUNT_TYPE="${ACCOUNT_TYPE:-}"
 INTERACTIVE=false
@@ -23,6 +24,7 @@ BILLING_PROJECT="${BILLING_PROJECT:-}"
 BUCKET_INPUT="${BUCKET_INPUT:-}"
 TABLE_ID="${TABLE_ID:-}"
 SKIP_QUERIES="${SKIP_QUERIES:-false}"
+SKIP_PERMISSION_CHECK="${SKIP_PERMISSION_CHECK:-false}"
 HOME_PROJECT="${HOME_PROJECT:-}"
 KEY_FILE="${KEY_FILE:-}"
 BUCKET_NAME=""
@@ -41,6 +43,7 @@ Run without options to be prompted. Options skip the matching prompt.
   --sa-name NAME        service account name (default corestack-auth)
   --role-name NAME      custom role id for the project role (default corestack<Read|Write><Module>)
   --key-file PATH       where to write the service account key
+  --skip-permission-check  do not check your own permissions before starting
   --dry-run             print what would change, change nothing
 USAGE
 }
@@ -63,6 +66,7 @@ while [ $# -gt 0 ]; do
     --role-name) ROLE_NAME="$2"; shift 2 ;;
     --key-file) KEY_FILE="$2"; shift 2 ;;
     --dry-run) DRY_RUN=true; shift ;;
+    --skip-permission-check) SKIP_PERMISSION_CHECK=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "unknown option $1" ;;
   esac
@@ -197,6 +201,11 @@ preflight() {
     esac
   fi
   log "Running as: $(gcloud config get-value account 2>/dev/null)"
+  if [ "$DRY_RUN" != "true" ] && [ "$SKIP_PERMISSION_CHECK" != "true" ]; then
+    command -v curl >/dev/null 2>&1 || die "curl is required"
+    command -v python3 >/dev/null 2>&1 || die "python3 is required"
+    check_permissions
+  fi
 }
 
 main() {
